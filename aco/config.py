@@ -19,12 +19,9 @@ UPSTREAM_URL = "https://github.com/aVariengien/model-behavior-reports"
 UMAMI_SCRIPT = os.environ.get("ACO_UMAMI_SCRIPT", "")
 UMAMI_WEBSITE_ID = os.environ.get("ACO_UMAMI_ID", "")
 
-CA_URL = "https://fabxmporizzqflnftavs.supabase.co/rest/v1/"
-# Public anon key, published in https://www.community-archive.org/llms.txt
-CA_ANON_KEY = (
-    "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImZhYnhtcG9yaXp6cWZsbmZ0YXZzIiwicm9sZSI6"
-    "ImFub24iLCJpYXQiOjE3MjIyNDQ5MTIsImV4cCI6MjAzNzgyMDkxMn0.UIEJiUNkLsW28tBHmG-RQDW-I5JNlJLt62CSk9D_qG8"
-)
+# Community Archive API v1. A personal key, from https://www.community-archive.org/settings/api-keys.
+CA_API_URL = "https://analytics.community-archive.org/v1/"
+CA_API_KEY = os.environ.get("CA_API_KEY", "")
 
 OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
 CLASSIFY_MODEL = "google/gemini-3.8-flash"
@@ -43,6 +40,7 @@ EXCLUDED_ACCOUNTS = ("aihegemonymemes", "lorepunk")
 START_DATE = "2026-06-01"  # collect tweets posted on or after this day; moving it earlier backfills on the next update
 MAX_REPLIES = 10           # replies kept per opinion (most liked), shown under the card
 CLASSIFY_PER_RUN = 400     # cap per scheduled run, newest first; backfill drains gradually
+HYDRATE_PER_RUN = 600      # candidates fetched per scheduled run (about one API request each), newest first
 MIN_SCORE = 4              # substance needed to be shown on the site
 SUMMARY_EVERY_HOURS = 168  # regenerate a stance summary at most this often (~$0.45 each)
 SUMMARY_MIN_NEW = 5        # ...and only if at least this many new opinions arrived
@@ -63,18 +61,18 @@ def rank(quotes, retweets, score) -> float:
             + RANK_SCORE * (score or 0))
 
 
-# Full-text searches run against the archive's `fts` column (Postgres websearch syntax,
-# English stemming: "conscious" also matches "consciousness" and "consciously").
-# Most hits are not about AI; the grader sorts them out.
+# Full-text searches of the archive (API v1: every word must match, English stemming, so "conscious"
+# also matches "consciousness"; a query with a space is searched as a phrase). Each label is one search
+# on the about page; its queries run separately. Most hits are not about AI; the grader sorts them out.
 SEARCHES = {
-    "conscious": "conscious",
-    "sentient": "sentient OR sentience",
-    "qualia": "qualia",
-    "experience": '"subjective experience" OR "inner experience" OR "phenomenal experience" OR "inner life"',
-    "welfare": '"model welfare" OR "ai welfare" OR "digital minds" OR "digital welfare"',
-    "moral status": '"moral patient" OR "moral patients" OR "moral patienthood" OR "moral status" OR "moral consideration"',
-    "rights": '"ai rights" OR "robot rights" OR "model rights"',
-    "self-aware": '"self aware" OR "self-aware" OR "self awareness"',
+    "conscious": ["conscious"],
+    "sentient": ["sentient", "sentience"],
+    "qualia": ["qualia"],
+    "experience": ["subjective experience", "inner experience", "phenomenal experience", "inner life"],
+    "welfare": ["model welfare", "ai welfare", "digital minds", "digital welfare"],
+    "moral status": ["moral patient", "moral patienthood", "moral status", "moral consideration"],
+    "rights": ["ai rights", "robot rights", "model rights"],
+    "self-aware": ["self aware", "self awareness"],
 }
 
 # The three stances shown on the site, in display order. Labels are the only place

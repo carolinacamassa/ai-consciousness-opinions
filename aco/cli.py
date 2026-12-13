@@ -19,7 +19,7 @@ def main():
     s = sub.add_parser("summarize")
     s.add_argument("--force", action="store_true")
     sub.add_parser("build")
-    sub.add_parser("quotes", help="refresh quote counts")
+    sub.add_parser("quotes", help="read new tweets for replies to and quotes of the opinions")
     sub.add_parser("videos", help="look up playable video URLs and missing avatars")
     sub.add_parser("stats")
     sub.add_parser("prune", help="delete stored tweets the site doesn't show or use as context")
@@ -46,13 +46,13 @@ def main():
             if collect.needs_backfill(con):  # START_DATE moved earlier, or a fresh database
                 collect.backfill(con)
             collect.incremental(con)
-            collect.hydrate(con)
+            collect.hydrate(con, config.HYDRATE_PER_RUN)
             xmedia.attach_videos(con)
             xmedia.fill_authors(con)
             xmedia.fill_avatars(con)
             classify.classify(con, config.CLASSIFY_PER_RUN)
             arguments.tag(con, config.TAG_PER_RUN)
-            collect.refresh_quotes(con)
+            collect.sweep(con)
             summarize.summarize(con)
             # Log the run before building, so the status page it builds includes this run.
             rowid, logged = runlog.save(con, "update", started, "ok"), False
@@ -74,7 +74,7 @@ def main():
             xmedia.fill_authors(con)
             xmedia.fill_avatars(con, limit=5000)
         elif args.cmd == "quotes":
-            collect.refresh_quotes(con)
+            collect.sweep(con)
         elif args.cmd == "build":
             from . import build
             build.build(con)

@@ -61,6 +61,9 @@ CREATE TABLE IF NOT EXISTS stance_summaries (
 
 CREATE TABLE IF NOT EXISTS state (key TEXT PRIMARY KEY, value TEXT);
 
+-- Accounts that quote-tweeted each opinion, as the sweep finds them (collect.sweep).
+CREATE TABLE IF NOT EXISTS quoters (tweet_id TEXT, account_id TEXT, PRIMARY KEY (tweet_id, account_id));
+
 CREATE TABLE IF NOT EXISTS runs (
     started_at TEXT, command TEXT, seconds INTEGER, status TEXT, error TEXT,
     counters TEXT, cost REAL
