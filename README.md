@@ -15,7 +15,7 @@ cap on summaries are new.
 `aco update` does, in order:
 
 1. **Searches** the archive (its [API v1](https://analytics.community-archive.org/v1/openapi.json), which needs a
-   personal key) for tweets created in the last three days, using the terms in `aco/config.py` (`SEARCHES`):
+   personal key) for tweets created in the last four days, using the terms in `aco/config.py` (`SEARCHES`):
    conscious, sentient, qualia, model welfare, moral patient, AI rights and a few more. Once a week it searches
    every day since `START_DATE` again, since the archive receives old tweets whenever someone uploads their archive.
    Only original tweets and quote tweets become opinions. Replies to other people are dropped as soon as they are
@@ -32,9 +32,11 @@ cap on summaries are new.
    `aco/arguments.json` (48 arguments in 8 families), with Gemini 3.8 Flash (`aco/arguments.py`, about $0.004 per
    opinion). Bumping the list's `version` re-tags everything. Flash was picked against Claude Opus 5.5 as a reference
    on 100 opinions: F1 0.79, the best of the setups tried.
-5. **Sweeps** every tweet the archive received since the last run (about 23,000 a day in December 2026) for replies
-   to the opinions, shown for context only (the 10 most liked), and quote tweets of them: the number of distinct
-   accounts quoting an opinion weighs most in its ranking. The API can't look up either by tweet.
+5. **Sweeps** every tweet in the archive (about 50,000 a day in December 2026) for replies to the opinions, shown
+   for context only (the 10 most liked), and quote tweets of them: the number of distinct accounts quoting an
+   opinion weighs most in its ranking. The API can't look up either by tweet. The archive gets most tweets a day or
+   more after they were posted and nearly all within three days, so each hour of tweets is read twice, a day after
+   and three days after; each pass reads at most three days of tweets per run and picks up where it stopped.
 6. **Summarizes** each stance with Claude Opus 5.5, at most weekly and only when new opinions arrived, from the
    stance's strongest opinions with at most four per account (`aco/summarize.py`). Each summary costs about $0.45.
 7. **Builds** a static site in `dist/` plus plain-text exports for LLMs (`/llms.txt`, `/llms-full.txt`,

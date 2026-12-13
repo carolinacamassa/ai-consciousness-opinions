@@ -10,10 +10,15 @@ from datetime import date, datetime, timedelta, timezone
 
 from . import archive, config, db, runlog
 
-LOOKBACK_DAYS = 3        # each run searches tweets created in the last this-many days
+LOOKBACK_DAYS = 4        # each run searches tweets created in the last this-many days (the archive gets them late)
 DEEP_EVERY_DAYS = 7      # ...and this often every day since START_DATE, for archives uploaded late
 SWEEP_FIRST_DAYS = 14    # the first sweep for replies and quotes reaches back this far
-SWEEP_OVERLAP = timedelta(hours=6)  # later sweeps re-read this much, for tweets the archive gets late
+# The archive gets most tweets a day or more after they were posted, and nearly all within three
+# days, so the sweep reads each hour twice: a day later, so replies and quotes show up soon, and
+# three days later, for the ones that came late. Each pass keeps its own place in the state table.
+SWEEP_PASSES = (("sweep_cursor", timedelta(days=3)), ("sweep_fresh_cursor", timedelta(days=1)))
+SWEEP_STEP = timedelta(hours=12)    # each pass saves its place after each step...
+SWEEP_MAX = timedelta(days=3)       # ...and reads at most this much per run (~50k tweets a day, 200 a request)
 GRADE_COLS = ("is_report", "kind", "stance", "score", "claim", "classified_at", "arguments", "arguments_version",
               "tagged_at")
 
@@ -251,18 +256,29 @@ def sweep(con):
     """Replies to and quote tweets of the opinions, from every tweet the archive holds that was
     created since the last sweep: the API can't look either up by tweet. Each opinion shows its
     MAX_REPLIES most-liked replies; its quote count is the number of other accounts that quoted
-    it, which weighs most in the ranking."""
-    now = _now()
-    cursor = db.get_state(con, "sweep_cursor")
-    start = datetime.fromisoformat(cursor) - SWEEP_OVERLAP if cursor else now - timedelta(days=SWEEP_FIRST_DAYS)
+    it, which weighs most in the ranking. See SWEEP_PASSES; a backlog is worked off over several
+    runs instead of running past the job's time limit."""
+    now = _now().replace(microsecond=0)  # every window edge in whole seconds, as the API takes them
     authors = {r["tweet_id"]: r["account_id"] for r in con.execute(
         "SELECT r.tweet_id, t.account_id FROM reports r JOIN tweets t USING(tweet_id) "
         f"WHERE r.unit IN {db.UNITS} AND r.hydrated=1")}
-    replies: dict[str, dict[str, dict]] = {}
-    quoters = set()
-    seen, first = 0, start
-    while start < now:
-        end = min(start + timedelta(days=30), now)
+    full_lag = SWEEP_PASSES[0][1]
+    for key, lag in SWEEP_PASSES:
+        cursor = db.get_state(con, key)
+        cursor = datetime.fromisoformat(cursor) if cursor else now - timedelta(days=SWEEP_FIRST_DAYS)
+        if lag < full_lag:  # hours older than this are the full pass's to read
+            cursor = max(cursor, now - full_lag)
+        _sweep_pass(con, key, authors, cursor, min(cursor + SWEEP_MAX, now - lag), now)
+
+
+def _sweep_pass(con, key, authors, start, stop, now):
+    seen = n_replies = n_quoters = 0
+    replied, quoted_all = set(), set()
+    first = start
+    while start < stop:
+        end = min(start + SWEEP_STEP, stop)
+        replies: dict[str, dict[str, dict]] = {}
+        quoters = set()
         for page in archive.window(_iso(start), _iso(end)):
             seen += len(page)
             for t in page:
@@ -272,8 +288,22 @@ def sweep(con):
                     replies.setdefault(parent, {})[t["tweet_id"]] = archive.normalize(t)
                 if quoted in authors and who and who != authors[quoted]:
                     quoters.add((quoted, who))
+        _save_sweep(con, key, replies, quoters, end, now)
+        n_replies += sum(map(len, replies.values()))
+        n_quoters += len(quoters)
+        replied |= set(replies)
+        quoted_all |= {q for q, _ in quoters}
         start = end
+    runlog.add("swept", seen)
+    runlog.add("replies found", n_replies)
+    runlog.add("quotes found", n_quoters)
+    if seen:
+        print(f"sweep ({key}): read {seen} tweets created {_iso(first)} to {_iso(stop)}; "
+              f"{n_replies} replies to {len(replied)} opinions, "
+              f"{n_quoters} quoting accounts on {len(quoted_all)} opinions", flush=True)
 
+
+def _save_sweep(con, key, replies, quoters, cursor, now):
     for tid, new in replies.items():
         row = con.execute("SELECT reply_ids FROM reports WHERE tweet_id=?", (tid,)).fetchone()
         old = json.loads(row["reply_ids"] or "[]")
@@ -286,15 +316,8 @@ def sweep(con):
                 db.upsert_tweet(con, new[x])
         con.execute("UPDATE reports SET reply_ids=? WHERE tweet_id=?", (json.dumps(keep), tid))
     con.executemany("INSERT OR IGNORE INTO quoters(tweet_id, account_id) VALUES (?,?)", sorted(quoters))
-    quoted = sorted({q for q, _ in quoters})
     con.executemany("UPDATE reports SET quotes=MAX(COALESCE(quotes,0), "
                     "(SELECT COUNT(*) FROM quoters q WHERE q.tweet_id=reports.tweet_id)), quotes_at=? WHERE tweet_id=?",
-                    [(_iso(now), q) for q in quoted])
-    db.set_state(con, "sweep_cursor", _iso(now))
+                    [(_iso(now), q) for q in sorted({q for q, _ in quoters})])
+    db.set_state(con, key, _iso(cursor))
     con.commit()
-    runlog.add("swept", seen)
-    runlog.add("replies found", sum(map(len, replies.values())))
-    runlog.add("quotes found", len(quoters))
-    print(f"sweep: read {seen} tweets created since {_iso(first)}; "
-          f"{sum(map(len, replies.values()))} replies to {len(replies)} opinions, "
-          f"{len(quoters)} quoting accounts on {len(quoted)} opinions", flush=True)
