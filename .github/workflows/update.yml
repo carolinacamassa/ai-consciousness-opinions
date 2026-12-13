@@ -69,12 +69,15 @@ jobs:
       - name: Update
         env:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          CA_API_KEY: ${{ secrets.CA_API_KEY }}
         run: |
-          if [ -z "$OPENROUTER_API_KEY" ]; then
-            echo "::error::Add an OPENROUTER_API_KEY repository secret (Settings > Secrets and variables > Actions)."
-            exit 1
-          fi
-          # Also backfills from START_DATE when that is earlier than anything searched so far.
+          for secret in OPENROUTER_API_KEY CA_API_KEY; do
+            if [ -z "${!secret}" ]; then
+              echo "::error::Add a $secret repository secret (Settings > Secrets and variables > Actions)."
+              exit 1
+            fi
+          done
+          # Once a week, and when START_DATE moves earlier, also searches every day since START_DATE.
           uv run aco update
 
       - name: Save database

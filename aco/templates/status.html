@@ -74,6 +74,6 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
     {% for r in s.summaries %}<tr><td>{{ r.slug }}</td><td>{{ r.updated_at[:16].replace('T', ' ') }}</td><td class="num">{{ r.n_reports }}</td></tr>{% endfor %}
   </table></div>
 
-  <p class="muted" style="font-size:13px">Archive cursor: {{ s.cursor }}</p>
+  <p class="muted" style="font-size:13px">Replies and quotes read up to {{ s.sweep or "–" }} · last full search since {{ start_date }}: {{ s.deep or "–" }}</p>
 </main>
 {% endblock %}

@@ -42,6 +42,7 @@ def collect(con) -> dict:
         now=now.isoformat(timespec="seconds"), table=table, peak=peak, purposes=purposes, runs=runs,
         last_ok=last_ok, tracking_since=tracking_since,
         avg_week=sum(week) / 7 if week else 0, month=sum(t["total"] for t in table),
-        pipeline=dict(pipeline), cursor=db.get_state(con, "updated_cursor"),
+        pipeline=dict(pipeline), sweep=db.get_state(con, "sweep_cursor"),
+        deep=db.get_state(con, "deep_searched_at"),
         summaries=q("SELECT slug, updated_at, n_reports FROM stance_summaries ORDER BY updated_at DESC"),
     )
